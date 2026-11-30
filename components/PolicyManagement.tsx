@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { User, UserRole, PolicyConfig, TravelModePolicy, Priority } from '../types';
+import { User, UserRole, PolicyConfig, TravelModePolicy, Priority, DEFAULT_TRAVEL_POLICY_URL, DEFAULT_PNC_RESPONSE_HOURS_NOTE } from '../types';
 import Card from './Card';
 import Input from './Input';
 import Toggle from './Toggle';
@@ -114,8 +114,12 @@ export const PolicyManagement = ({
   const [isSavingCc, setIsSavingCc] = useState(false);
 
   // --- Travel Policy Link State ---
-  const [travelPolicyUrl, setTravelPolicyUrl] = useState<string>('');
+  const [travelPolicyUrl, setTravelPolicyUrl] = useState<string>(DEFAULT_TRAVEL_POLICY_URL);
   const [isSavingPolicyUrl, setIsSavingPolicyUrl] = useState(false);
+
+  // --- Ask PnC Response Hours State ---
+  const [responseHoursNote, setResponseHoursNote] = useState<string>(DEFAULT_PNC_RESPONSE_HOURS_NOTE);
+  const [isSavingResponseHours, setIsSavingResponseHours] = useState(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -133,7 +137,7 @@ export const PolicyManagement = ({
           supabase
             .from('settings')
             .select('setting_key, setting_value')
-            .in('setting_key', ['global_email_cc', 'travel_policy_url'])
+            .in('setting_key', ['global_email_cc', 'travel_policy_url', 'pnc_response_hours_note'])
         ]);
 
         const ccRow = (ccRes?.data || []).find((r: any) => r.setting_key === 'global_email_cc');
@@ -141,10 +145,21 @@ export const PolicyManagement = ({
           setGlobalCcList(ccRow.setting_value);
         }
 
+        // No row yet: show the built-in default so admins can see and edit what
+        // employees are currently being sent to.
         const policyRow = (ccRes?.data || []).find((r: any) => r.setting_key === 'travel_policy_url');
-        if (typeof policyRow?.setting_value === 'string') {
-          setTravelPolicyUrl(policyRow.setting_value);
-        }
+        setTravelPolicyUrl(
+          typeof policyRow?.setting_value === 'string'
+            ? policyRow.setting_value
+            : DEFAULT_TRAVEL_POLICY_URL
+        );
+
+        const hoursRow = (ccRes?.data || []).find((r: any) => r.setting_key === 'pnc_response_hours_note');
+        setResponseHoursNote(
+          typeof hoursRow?.setting_value === 'string'
+            ? hoursRow.setting_value
+            : DEFAULT_PNC_RESPONSE_HOURS_NOTE
+        );
 
         if (approversRes.error) throw approversRes.error;
         let finalApprovers = approversRes.data || [];
@@ -330,6 +345,28 @@ export const PolicyManagement = ({
       toast.error('Failed to save travel policy link: ' + err.message);
     } finally {
       setIsSavingPolicyUrl(false);
+    }
+  };
+
+  const handleSaveResponseHours = async () => {
+    const trimmed = responseHoursNote.trim();
+    setIsSavingResponseHours(true);
+    try {
+      const { error } = await supabase
+        .from('settings')
+        .upsert({
+          setting_key: 'pnc_response_hours_note',
+          setting_value: trimmed,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'setting_key' });
+
+      if (error) throw error;
+      setResponseHoursNote(trimmed);
+      toast.success(trimmed ? 'Response hours note saved' : 'Response hours note hidden from employees');
+    } catch (err: any) {
+      toast.error('Failed to save response hours: ' + err.message);
+    } finally {
+      setIsSavingResponseHours(false);
     }
   };
 
@@ -959,6 +996,58 @@ export const PolicyManagement = ({
                 Open the link employees will see
               </a>
             )}
+          </Card>
+        </section>
+      )}
+
+      {/* Ask PnC Response Hours */}
+      {(currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.PNC_ADMIN) && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <h3 className="text-2xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+              <i className="fa-regular fa-clock text-indigo-500"></i>
+              Ask PnC Response Hours
+            </h3>
+            <span className="text-2xs text-slate-400 font-mono">
+              {responseHoursNote.trim() ? 'shown to employees' : 'hidden'}
+            </span>
+          </div>
+
+          <Card className="p-5 space-y-4">
+            <div>
+              <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Response Window Note</h4>
+              <p className="text-2xs text-slate-500 mt-0.5">
+                Shown on the Ask PnC question form so employees know when to expect a reply. The queue itself stays open 24/7 — this note only sets expectations. Leave it empty to hide it.
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider ml-1">
+                Note Text
+              </label>
+              <textarea
+                value={responseHoursNote}
+                onChange={(e) => setResponseHoursNote(e.target.value)}
+                rows={3}
+                placeholder="e.g. PnC reviews questions between 9 AM and 5 PM, Monday to Friday."
+                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium focus:ring-2 focus:ring-indigo-500 outline-none resize-none text-slate-800 dark:text-white"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <button
+                  onClick={() => setResponseHoursNote(DEFAULT_PNC_RESPONSE_HOURS_NOTE)}
+                  className="text-2xs font-bold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 uppercase tracking-wider"
+                >
+                  Reset to default
+                </button>
+                <button
+                  onClick={handleSaveResponseHours}
+                  disabled={isSavingResponseHours}
+                  className="bg-indigo-600 text-white px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider hover:bg-indigo-700 disabled:opacity-50 transition-all"
+                >
+                  {isSavingResponseHours ? 'Saving...' : 'Save Note'}
+                </button>
+              </div>
+            </div>
           </Card>
         </section>
       )}

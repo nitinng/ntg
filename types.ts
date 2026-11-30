@@ -69,6 +69,18 @@ export const BASE_LOCATIONS = [
 
 export type BaseLocation = typeof BASE_LOCATIONS[number];
 
+// Shown as the "Travel Policy" button on the employee dashboard when the
+// `travel_policy_url` row in `settings` is absent. Admins can override it (or
+// set it to an empty string to hide the button) from Policy Management.
+// Response-window note shown on the Ask PnC form. Admins can override the text
+// (or blank it to hide the note) from Policy Management via the
+// `pnc_response_hours_note` row in `settings`.
+export const DEFAULT_PNC_RESPONSE_HOURS_NOTE =
+  'PnC reviews questions between 9 AM and 5 PM, Monday to Friday. You can post anytime — anything sent outside these hours is picked up on the next working day.';
+
+export const DEFAULT_TRAVEL_POLICY_URL =
+  'https://app.notion.com/p/navgurukul/Travel-Reimbursement-Policy-2026-37da93c7c39180e7ac27fa2ec5ebc528';
+
 export enum TripType {
   ONE_WAY = 'One-way',
   ROUND_TRIP = 'Round-trip'

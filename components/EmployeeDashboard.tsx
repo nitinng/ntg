@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { TravelRequest, User, MeetupAvailabilityRequest, PNCStatus, TripType } from '../types';
+import { TravelRequest, User, MeetupAvailabilityRequest, PNCStatus, TripType, DEFAULT_TRAVEL_POLICY_URL } from '../types';
 import StatusBadge from './StatusBadge';
 import { supabase } from '../supabaseClient';
 
@@ -42,7 +42,7 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
   isChatEnabled = false
 }) => {
   const [_cancellationOwed, setCancellationOwed] = useState(0);
-  const [travelPolicyUrl, setTravelPolicyUrl] = useState<string>('');
+  const [travelPolicyUrl, setTravelPolicyUrl] = useState<string>(DEFAULT_TRAVEL_POLICY_URL);
   const [activeTicketComments, setActiveTicketComments] = useState<Record<string, { pncReplies: number; unread: boolean; latestSnippet?: string }>>({});
 
   useEffect(() => {
@@ -53,11 +53,14 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
         .eq('setting_key', 'travel_policy_url')
         .maybeSingle();
 
+      // No row configured: keep the built-in default. A row that exists always
+      // wins, including an empty one, which is how an admin hides the button.
       const raw = data?.setting_value;
-      const url = typeof raw === 'string' ? raw : (raw && typeof raw === 'object' ? (raw as any).url : '');
-      if (typeof url === 'string' && /^https?:\/\//i.test(url.trim())) {
-        setTravelPolicyUrl(url.trim());
-      }
+      if (raw === undefined || raw === null) return;
+
+      const url = typeof raw === 'string' ? raw : (typeof raw === 'object' ? ((raw as any).url || '') : '');
+      const trimmed = typeof url === 'string' ? url.trim() : '';
+      setTravelPolicyUrl(/^https?:\/\//i.test(trimmed) ? trimmed : '');
     };
     fetchTravelPolicyUrl();
   }, []);

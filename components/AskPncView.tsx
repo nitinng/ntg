@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { User, UserRole, PncQuestion, PncQuestionReply } from '../types';
+import { User, UserRole, PncQuestion, PncQuestionReply, DEFAULT_PNC_RESPONSE_HOURS_NOTE } from '../types';
 import { supabase } from '../supabaseClient';
 import { toast } from 'sonner';
 import { PageBanner } from './PageBanner';
@@ -23,6 +23,7 @@ export const AskPncView: React.FC<AskPncViewProps> = ({ currentUser, isPncQueue 
   const [replyText, setReplyText] = useState('');
   const [isSubmittingReply, setIsSubmittingReply] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>('Open');
+  const [responseHoursNote, setResponseHoursNote] = useState<string>(DEFAULT_PNC_RESPONSE_HOURS_NOTE);
 
   // Promote to FAQ Modal
   const [promoteModalOpen, setPromoteModalOpen] = useState(false);
@@ -75,6 +76,22 @@ export const AskPncView: React.FC<AskPncViewProps> = ({ currentUser, isPncQueue 
   useEffect(() => {
     loadQuestions();
   }, [currentUser.id, isPncQueue]);
+
+  useEffect(() => {
+    const loadResponseHoursNote = async () => {
+      const { data } = await supabase
+        .from('settings')
+        .select('setting_value')
+        .eq('setting_key', 'pnc_response_hours_note')
+        .maybeSingle();
+
+      // No row configured: keep the built-in default. A row that exists always
+      // wins, including an empty one, which is how an admin hides the note.
+      const raw = data?.setting_value;
+      if (typeof raw === 'string') setResponseHoursNote(raw.trim());
+    };
+    loadResponseHoursNote();
+  }, []);
 
   useEffect(() => {
     if (selectedQuestion) {
@@ -370,6 +387,14 @@ export const AskPncView: React.FC<AskPncViewProps> = ({ currentUser, isPncQueue 
             Submit a Question to PnC
           </h3>
           <div className="space-y-4">
+            {responseHoursNote && (
+              <div className="flex items-start gap-2.5 px-3.5 py-2.5 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-100 dark:border-indigo-900/40 rounded-lg">
+                <i className="fa-regular fa-clock text-indigo-500 mt-0.5 shrink-0"></i>
+                <p className="text-2xs font-medium text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {responseHoursNote}
+                </p>
+              </div>
+            )}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
                 Subject / Title

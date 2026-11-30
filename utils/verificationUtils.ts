@@ -78,3 +78,36 @@ export const isAppLockedForUser = (user: User | null, policy: PolicyConfig, curr
   if (!policy.isEnforcementEnabled) return false; // If enforcement is off, never lock
   return !isUserVerified(user, policy, currentTime);
 };
+
+/**
+ * Where a user sits in the verification workflow, for the Verification Queue's
+ * tabs.
+ *
+ * The queue originally listed only PENDING users, so anyone who had skipped or
+ * never uploaded was invisible to PnC — exactly the people who raise queries
+ * during onboarding. These buckets let the queue show them too.
+ *
+ * Only documents the policy actually requires are considered, so turning off
+ * `isPassportRequired` does not leave everyone stuck at INCOMPLETE.
+ */
+export type VerificationBucket = 'PENDING' | 'REJECTED' | 'INCOMPLETE' | 'VERIFIED';
+
+export const getVerificationBucket = (user: User, policy: PolicyConfig): VerificationBucket => {
+  const required: (UserDocument | undefined)[] = [];
+  if (policy.isPassportRequired) required.push(user.passportPhoto);
+  if (policy.isIdRequired) required.push(user.idProof);
+
+  // With no document requirement at all there is nothing left to verify.
+  if (required.length === 0) return 'VERIFIED';
+
+  // Anything awaiting a decision outranks the rest — that is the actionable work.
+  if (required.some(doc => doc?.status === VerificationStatus.PENDING)) return 'PENDING';
+
+  // A rejection is the next most actionable: the employee owes a re-upload.
+  if (required.some(doc => doc?.status === VerificationStatus.REJECTED)) return 'REJECTED';
+
+  if (required.every(doc => doc?.status === VerificationStatus.APPROVED)) return 'VERIFIED';
+
+  // Nothing uploaded, or uploaded without a status: still waiting on the employee.
+  return 'INCOMPLETE';
+};

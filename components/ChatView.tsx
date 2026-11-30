@@ -60,7 +60,10 @@ const ChatView: React.FC<ChatViewProps> = ({ currentUser, requests, onViewReques
         setSelectedEmployeeId(null);
         setSearchQuery('');
         const fetchProfiles = async () => {
-          const { data } = await supabase.from('profiles').select('*');
+          const { data: allProfiles } = await supabase.from('profiles').select('*');
+          // Deactivated accounts are filtered out here rather than in the query so
+          // this still works where the is_active column has not been added yet.
+          const data = (allProfiles || []).filter((u: any) => u.is_active !== false);
           if (data) {
              setProfiles(data.map(d => ({
                id: d.id, name: d.name, email: d.email, role: d.role as UserRole

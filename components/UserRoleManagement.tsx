@@ -1,20 +1,31 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { User, UserRole, VerificationStatus, PNCStatus, TravelRequest } from '../types';
+import { User, UserRole, VerificationStatus, PNCStatus, TravelRequest, PolicyConfig } from '../types';
 import Card from './Card';
 import StatusBadge from './StatusBadge';
 import { supabase } from '../supabaseClient';
 import { toast } from 'sonner';
 import { PageBanner } from './PageBanner';
 import { deactivationBlockedReason as canChangeAccountStatus, isAccountActive, PROTECTED_ADMIN_EMAIL as PROTECTED_EMAIL } from '../utils/accountStatus';
+import { buildUserCsv, canExportUsers, userExportFilename } from '../utils/userExport';
+import { getVerificationBucket } from '../utils/verificationUtils';
 
 interface UserRoleManagementProps {
   users: User[];
   onUpdateRole: (user: User, newRole: UserRole) => void;
   onSetUserActive?: (user: User, nextActive: boolean) => void | Promise<void>;
   currentUser: User;
+  policy: PolicyConfig;
   requests?: TravelRequest[];
   onRefreshUsers?: () => void;
 }
+
+/** Wording shared with the Verification Queue tabs and the CSV export. */
+const VERIFICATION_BADGE_LABEL: Record<string, string> = {
+  VERIFIED: 'Verified',
+  PENDING: 'Pending',
+  REJECTED: 'Rejected',
+  INCOMPLETE: 'Not Submitted'
+};
 
 const ROLE_TABS = [
   { id: 'ALL', label: 'All Roles', icon: 'fa-users' },
@@ -30,6 +41,7 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
   onUpdateRole,
   onSetUserActive,
   currentUser,
+  policy,
   requests = [],
   onRefreshUsers
 }) => {
@@ -94,6 +106,33 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
 
   const deactivationBlockedReason = (targetUser: User) => canChangeAccountStatus(currentUser, targetUser);
 
+  const handleExportUsers = () => {
+    if (!canExportUsers(currentUser)) {
+      toast.error('You do not have permission to export the user list.');
+      return;
+    }
+    if (filteredUsers.length === 0) {
+      toast.error('Nothing to export with the current filters.');
+      return;
+    }
+
+    // Exports exactly what the filters are showing, so the file matches the
+    // screen rather than silently dumping every user.
+    const csv = buildUserCsv(filteredUsers, policy);
+    // The BOM makes Excel open UTF-8 names correctly instead of mojibake.
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = userExportFilename();
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    toast.success(`Exported ${filteredUsers.length} user${filteredUsers.length === 1 ? '' : 's'} to CSV`);
+  };
+
   const confirmStatusChange = async () => {
     if (!userPendingStatusChange || !onSetUserActive) return;
     setIsSavingStatus(true);
@@ -135,9 +174,9 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
       if (departmentFilter !== 'ALL' && (user.department || 'General') !== departmentFilter) {
         return false;
       }
-      // Verification status filter
-      const vStatus = user.idProof?.status || VerificationStatus.INCOMPLETE;
-      if (verificationFilter !== 'ALL' && vStatus !== verificationFilter) {
+      // Verification status filter, using the same buckets as the badge so the
+      // dropdown and the column can never disagree.
+      if (verificationFilter !== 'ALL' && getVerificationBucket(user, policy) !== verificationFilter) {
         return false;
       }
       // Search query (name, email, or phone)
@@ -152,7 +191,7 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
       }
       return true;
     });
-  }, [users, selectedRoleTab, accountStatusFilter, departmentFilter, verificationFilter, searchQuery]);
+  }, [users, policy, selectedRoleTab, accountStatusFilter, departmentFilter, verificationFilter, searchQuery]);
 
   const totalPages = Math.ceil(filteredUsers.length / itemsPerPage);
   const paginatedUsers = useMemo(() => {
@@ -371,10 +410,10 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
               className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 outline-none focus:border-indigo-500"
             >
               <option value="ALL">All Verification</option>
-              <option value={VerificationStatus.APPROVED}>Verified</option>
-              <option value={VerificationStatus.PENDING}>Pending Review</option>
-              <option value={VerificationStatus.INCOMPLETE}>Incomplete</option>
-              <option value={VerificationStatus.REJECTED}>Rejected</option>
+              <option value="VERIFIED">Verified</option>
+              <option value="PENDING">Pending Review</option>
+              <option value="INCOMPLETE">Not Submitted</option>
+              <option value="REJECTED">Rejected</option>
             </select>
           </div>
 
@@ -407,6 +446,18 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
             >
               <i className="fa-solid fa-rotate-left text-[10px]"></i>
               <span>Reset</span>
+            </button>
+          )}
+
+          {canExportUsers(currentUser) && (
+            <button
+              onClick={handleExportUsers}
+              title="Download the users currently shown, as a CSV you can open in Excel or Google Sheets"
+              className="ml-auto flex items-center gap-2 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-sm shadow-emerald-600/20 transition-all active:scale-95"
+            >
+              <i className="fa-solid fa-file-csv text-[11px]"></i>
+              <span>Export CSV</span>
+              <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black">{filteredUsers.length}</span>
             </button>
           )}
         </div>
@@ -446,7 +497,11 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
               ) : (
                 paginatedUsers.map(user => {
                 const isProtectedAdmin = user.email?.toLowerCase() === 'nitin@navgurukul.org';
-                const verificationStatus = user.idProof?.status || VerificationStatus.INCOMPLETE;
+                // Same classifier the Verification Queue and the CSV export use, so
+                // all three agree. The old version read only idProof, so someone
+                // with an approved passport and no ID still showed as Incomplete
+                // without saying which document was missing.
+                const bucket = getVerificationBucket(user, policy);
                 return (
                   <tr key={user.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 bg-white dark:bg-slate-900 transition-colors">
                     <td className="px-4 py-2.5">
@@ -528,16 +583,18 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
                     </td>
                     <td className="px-4 py-2.5">
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                        verificationStatus === VerificationStatus.APPROVED
+                        bucket === 'VERIFIED'
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/40'
-                          : verificationStatus === VerificationStatus.PENDING
+                          : bucket === 'PENDING'
                           ? 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800/40'
+                          : bucket === 'REJECTED'
+                          ? 'bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800/40'
                           : 'bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
                       }`}>
                         <span className={`w-1.5 h-1.5 rounded-full ${
-                          verificationStatus === VerificationStatus.APPROVED ? 'bg-emerald-500' : verificationStatus === VerificationStatus.PENDING ? 'bg-amber-500 animate-pulse' : 'bg-slate-400'
+                          bucket === 'VERIFIED' ? 'bg-emerald-500' : bucket === 'PENDING' ? 'bg-amber-500 animate-pulse' : bucket === 'REJECTED' ? 'bg-rose-500' : 'bg-slate-400'
                         }`} />
-                        {verificationStatus === VerificationStatus.APPROVED ? 'Verified' : verificationStatus === VerificationStatus.PENDING ? 'Pending' : 'Incomplete'}
+                        {VERIFICATION_BADGE_LABEL[bucket]}
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-right">

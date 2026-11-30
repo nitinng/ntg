@@ -23,6 +23,7 @@ import { Toaster, toast } from 'sonner';
 import { queueEmailsForTransition } from './utils/emailQueueUtils';
 import { claimOnProcessing } from './utils/assignment';
 import { calculateProfileCompleteness, isUserVerified, isAppLockedForUser } from './utils/verificationUtils';
+import { deactivationBlockedReason } from './utils/accountStatus';
 import { calculateDynamicUrgency } from './utils/policyUtils';
 import { requireWrittenRow } from './utils/supabaseWriteResult';
 import { getVisibleRolesForBaseRole } from './utils/workflow';
@@ -448,7 +449,20 @@ const App: React.FC = () => {
           emergencyContactRelation: profile.emergency_contact_relation,
           bloodGroup: profile.blood_group,
           medicalConditions: profile.medical_conditions,
+          isActive: profile.is_active !== false,
+          deactivatedAt: profile.deactivated_at,
+          deactivatedBy: profile.deactivated_by,
         };
+
+        // A deactivated account keeps its history but must not get a session.
+        if (profile.is_active === false) {
+          toast.error('This account has been deactivated. Please contact the PnC team.');
+          await supabase.auth.signOut();
+          setCurrentUser(null);
+          setIsLoading(false);
+          return;
+        }
+
         setCurrentUser(mappedUser);
         setBaseRole(profile.role as UserRole);
 
@@ -487,6 +501,9 @@ const App: React.FC = () => {
                 emergencyContactRelation: u.emergency_contact_relation,
                 bloodGroup: u.blood_group,
                 medicalConditions: u.medical_conditions,
+                isActive: u.is_active !== false,
+                deactivatedAt: u.deactivated_at,
+                deactivatedBy: u.deactivated_by,
               })));
             } else {
               setUsers([mappedUser]);
@@ -641,6 +658,9 @@ const App: React.FC = () => {
             emergencyContactRelation: u.emergency_contact_relation,
             bloodGroup: u.blood_group,
             medicalConditions: u.medical_conditions,
+            isActive: u.is_active !== false,
+            deactivatedAt: u.deactivated_at,
+            deactivatedBy: u.deactivated_by,
           })));
         }
       };
@@ -738,6 +758,46 @@ const App: React.FC = () => {
   };
 
   // ─── Role-only update — callable only from PNC → Users or Admin → Users ────
+  const handleSetUserActive = async (targetUser: User, nextActive: boolean) => {
+    if (!currentUser) return;
+
+    // Same rules the guard_profile_deactivation trigger enforces in the
+    // database; checked here so the user gets a reason rather than a raw error.
+    const blocked = deactivationBlockedReason(currentUser, targetUser);
+    if (blocked) {
+      toast.error(blocked);
+      return;
+    }
+
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ is_active: nextActive, updated_at: new Date().toISOString() })
+        .eq('id', targetUser.id);
+
+      if (error) throw error;
+
+      setUsers(prev => prev.map(u => (
+        u.id === targetUser.id
+          ? {
+              ...u,
+              isActive: nextActive,
+              deactivatedAt: nextActive ? undefined : new Date().toISOString(),
+              deactivatedBy: nextActive ? undefined : currentUser?.email
+            }
+          : u
+      )));
+
+      toast.success(
+        nextActive
+          ? `${targetUser.name} has been reactivated.`
+          : `${targetUser.name} has been deactivated and can no longer sign in.`
+      );
+    } catch (err: any) {
+      toast.error('Failed to update account status: ' + (err?.message || 'unknown error'));
+    }
+  };
+
   const handleUpdateUserRole = async (targetUser: User, newRole: UserRole) => {
     const callerRole = currentUser?.role;
 
@@ -1045,7 +1105,7 @@ const App: React.FC = () => {
         />;
       case 'role-management':
         if (currentUser.role !== UserRole.ADMIN && currentUser.role !== UserRole.PNC_ADMIN && currentUser.role !== UserRole.PNC) return renderDashboard();
-        return <UserRoleManagement users={users} onUpdateRole={handleUpdateUserRole} currentUser={currentUser} requests={requests} />;
+        return <UserRoleManagement users={users} onUpdateRole={handleUpdateUserRole} onSetUserActive={handleSetUserActive} currentUser={currentUser} requests={requests} />;
       case 'ask-pnc':
         return <AskPncView currentUser={currentUser} isPncQueue={false} />;
       case 'pnc-inquiries':

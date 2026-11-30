@@ -51,6 +51,11 @@ export interface User {
   emergencyContactRelation?: string;
   bloodGroup?: string;
   medicalConditions?: string;
+  // Account state. Deactivated users keep their history but cannot sign in and
+  // are hidden from manager / approver pickers. Undefined means active.
+  isActive?: boolean;
+  deactivatedAt?: string;
+  deactivatedBy?: string;
 }
 
 export const BASE_LOCATIONS = [

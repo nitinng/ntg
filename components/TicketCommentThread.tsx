@@ -166,10 +166,13 @@ export const TicketCommentThread: React.FC<TicketCommentThreadProps> = ({
         try {
           const { data, error } = await supabase
             .from('profiles')
-            .select('id, name, email, role')
+            .select('id, name, email, role, is_active')
             .in('role', ['PNC', 'PNC Admin']);
-          if (!error && data && data.length > 0) {
-            setPncStaffList(data as User[]);
+          // Filtered here rather than in the query so this still works against a
+          // database where the is_active column has not been added yet.
+          const active = (data || []).filter((u: any) => u.is_active !== false);
+          if (!error && active.length > 0) {
+            setPncStaffList(active as User[]);
           }
         } catch (err) {
           console.warn('Could not fetch PNC staff for mentions:', err);

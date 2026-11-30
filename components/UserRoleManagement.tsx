@@ -5,10 +5,12 @@ import StatusBadge from './StatusBadge';
 import { supabase } from '../supabaseClient';
 import { toast } from 'sonner';
 import { PageBanner } from './PageBanner';
+import { deactivationBlockedReason as canChangeAccountStatus, isAccountActive, PROTECTED_ADMIN_EMAIL as PROTECTED_EMAIL } from '../utils/accountStatus';
 
 interface UserRoleManagementProps {
   users: User[];
   onUpdateRole: (user: User, newRole: UserRole) => void;
+  onSetUserActive?: (user: User, nextActive: boolean) => void | Promise<void>;
   currentUser: User;
   requests?: TravelRequest[];
   onRefreshUsers?: () => void;
@@ -26,11 +28,15 @@ const ROLE_TABS = [
 export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
   users,
   onUpdateRole,
+  onSetUserActive,
   currentUser,
   requests = [],
   onRefreshUsers
 }) => {
   const [selectedRoleTab, setSelectedRoleTab] = useState<string>('ALL');
+  const [accountStatusFilter, setAccountStatusFilter] = useState<'ACTIVE' | 'INACTIVE' | 'ALL'>('ACTIVE');
+  const [userPendingStatusChange, setUserPendingStatusChange] = useState<{ user: User; nextActive: boolean } | null>(null);
+  const [isSavingStatus, setIsSavingStatus] = useState(false);
   const [departmentFilter, setDepartmentFilter] = useState<string>('ALL');
   const [verificationFilter, setVerificationFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -86,6 +92,19 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
     return false;
   };
 
+  const deactivationBlockedReason = (targetUser: User) => canChangeAccountStatus(currentUser, targetUser);
+
+  const confirmStatusChange = async () => {
+    if (!userPendingStatusChange || !onSetUserActive) return;
+    setIsSavingStatus(true);
+    try {
+      await onSetUserActive(userPendingStatusChange.user, userPendingStatusChange.nextActive);
+      setUserPendingStatusChange(null);
+    } finally {
+      setIsSavingStatus(false);
+    }
+  };
+
   const getUserRoleOptions = (targetUser: User) => {
     const disabled = isSelectDisabled(targetUser);
     const targetRole = targetUser.role || UserRole.EMPLOYEE;
@@ -107,6 +126,11 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
       if (selectedRoleTab !== 'ALL' && user.role !== selectedRoleTab) {
         return false;
       }
+      // Account status filter. Deactivated users are hidden by default so the
+      // list keeps showing who is actually on the platform.
+      const isActive = user.isActive !== false;
+      if (accountStatusFilter === 'ACTIVE' && !isActive) return false;
+      if (accountStatusFilter === 'INACTIVE' && isActive) return false;
       // Department filter
       if (departmentFilter !== 'ALL' && (user.department || 'General') !== departmentFilter) {
         return false;
@@ -128,7 +152,7 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
       }
       return true;
     });
-  }, [users, selectedRoleTab, departmentFilter, verificationFilter, searchQuery]);
+  }, [users, selectedRoleTab, accountStatusFilter, departmentFilter, verificationFilter, searchQuery]);
 
   const totalPages = Math.ceil(filteredUsers.length / itemsPerPage);
   const paginatedUsers = useMemo(() => {
@@ -354,13 +378,28 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
             </select>
           </div>
 
+          {/* Account Status Filter */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-2xs font-bold text-slate-400 uppercase tracking-wider hidden sm:inline">Account:</span>
+            <select
+              value={accountStatusFilter}
+              onChange={(e) => setAccountStatusFilter(e.target.value as 'ACTIVE' | 'INACTIVE' | 'ALL')}
+              className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 outline-none focus:border-indigo-500"
+            >
+              <option value="ACTIVE">Active only</option>
+              <option value="INACTIVE">Deactivated only</option>
+              <option value="ALL">Active + deactivated</option>
+            </select>
+          </div>
+
           {/* Reset Filters */}
-          {(selectedRoleTab !== 'ALL' || departmentFilter !== 'ALL' || verificationFilter !== 'ALL' || searchQuery) && (
+          {(selectedRoleTab !== 'ALL' || departmentFilter !== 'ALL' || verificationFilter !== 'ALL' || accountStatusFilter !== 'ACTIVE' || searchQuery) && (
             <button
               onClick={() => {
                 setSelectedRoleTab('ALL');
                 setDepartmentFilter('ALL');
                 setVerificationFilter('ALL');
+                setAccountStatusFilter('ACTIVE');
                 setSearchQuery('');
               }}
               className="text-xs text-rose-500 hover:text-rose-600 font-semibold px-2 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors flex items-center gap-1"
@@ -422,6 +461,15 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
                               <span className="inline-flex items-center gap-1 text-[10px] font-black px-1.5 py-0.2 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-700 select-none">
                                 <i className="fa-solid fa-lock text-[9px]"></i>
                                 FIXED
+                              </span>
+                            )}
+                            {user.isActive === false && (
+                              <span
+                                className="inline-flex items-center gap-1 text-[10px] font-black px-1.5 py-0.2 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/50 select-none"
+                                title={user.deactivatedBy ? `Deactivated by ${user.deactivatedBy}` : 'Deactivated'}
+                              >
+                                <i className="fa-solid fa-user-slash text-[9px]"></i>
+                                INACTIVE
                               </span>
                             )}
                           </div>
@@ -493,24 +541,46 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-right">
-                      {isProtectedAdmin ? (
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-2xs font-bold text-slate-500 select-none">
-                          <i className="fa-solid fa-lock text-3xs"></i>
-                          Admin
-                        </div>
-                      ) : (
-                        <select
-                          value={user.role}
-                          onChange={(e) => handleRoleSelectChange(user, e.target.value as UserRole)}
-                          className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-2xs font-bold text-slate-700 dark:text-slate-300 outline-none focus:border-indigo-500 transition-all cursor-pointer shadow-2xs hover:border-slate-300 disabled:opacity-50 disabled:cursor-not-allowed"
-                          disabled={isSelectDisabled(user)}
-                          title={isSelectDisabled(user) ? (user.id === currentUser.id ? 'You cannot change your own role' : `${currentUser.role} cannot modify ${user.role} accounts`) : undefined}
-                        >
-                          {getUserRoleOptions(user).map(role => (
-                            <option key={role} value={role}>{role}</option>
-                          ))}
-                        </select>
-                      )}
+                      <div className="inline-flex items-center justify-end gap-2">
+                        {isProtectedAdmin ? (
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-2xs font-bold text-slate-500 select-none">
+                            <i className="fa-solid fa-lock text-3xs"></i>
+                            Admin
+                          </div>
+                        ) : (
+                          <select
+                            value={user.role}
+                            onChange={(e) => handleRoleSelectChange(user, e.target.value as UserRole)}
+                            className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-2xs font-bold text-slate-700 dark:text-slate-300 outline-none focus:border-indigo-500 transition-all cursor-pointer shadow-2xs hover:border-slate-300 disabled:opacity-50 disabled:cursor-not-allowed"
+                            disabled={isSelectDisabled(user) || user.isActive === false}
+                            title={user.isActive === false ? 'Reactivate this account to change its role' : (isSelectDisabled(user) ? (user.id === currentUser.id ? 'You cannot change your own role' : `${currentUser.role} cannot modify ${user.role} accounts`) : undefined)}
+                          >
+                            {getUserRoleOptions(user).map(role => (
+                              <option key={role} value={role}>{role}</option>
+                            ))}
+                          </select>
+                        )}
+
+                        {onSetUserActive && (() => {
+                          const blocked = deactivationBlockedReason(user);
+                          const isActive = isAccountActive(user);
+                          return (
+                            <button
+                              type="button"
+                              disabled={!!blocked}
+                              onClick={() => setUserPendingStatusChange({ user, nextActive: !isActive })}
+                              title={blocked || (isActive ? 'Deactivate this account' : 'Reactivate this account')}
+                              className={`p-1.5 rounded-lg text-2xs transition-all disabled:opacity-30 disabled:cursor-not-allowed ${
+                                isActive
+                                  ? 'text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                                  : 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                              }`}
+                            >
+                              <i className={`fa-solid ${isActive ? 'fa-user-slash' : 'fa-user-check'}`}></i>
+                            </button>
+                          );
+                        })()}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -780,6 +850,69 @@ export const UserRoleManagement: React.FC<UserRoleManagementProps> = ({
                 className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-md shadow-indigo-600/20"
               >
                 {isSavingManager ? 'Saving...' : 'Save & Log Change'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Deactivate / Reactivate confirmation */}
+      {userPendingStatusChange && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm" onClick={() => !isSavingStatus && setUserPendingStatusChange(null)}></div>
+          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-lg shadow-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 animate-in zoom-in-95">
+            <div className="flex items-start gap-3">
+              <div className={`w-10 h-10 rounded-lg flex items-center justify-center text-lg shrink-0 ${
+                userPendingStatusChange.nextActive
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600'
+                  : 'bg-rose-50 dark:bg-rose-950/40 text-rose-600'
+              }`}>
+                <i className={`fa-solid ${userPendingStatusChange.nextActive ? 'fa-user-check' : 'fa-user-slash'}`}></i>
+              </div>
+              <div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
+                  {userPendingStatusChange.nextActive ? 'Reactivate account?' : 'Deactivate account?'}
+                </h3>
+                <p className="text-xs font-bold text-slate-500 mt-0.5">
+                  {userPendingStatusChange.user.name} &middot; {userPendingStatusChange.user.email}
+                </p>
+              </div>
+            </div>
+
+            <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 rounded-lg p-3.5 space-y-2">
+              {userPendingStatusChange.nextActive ? (
+                <p>They will be able to sign in again and will reappear in manager and approver lists.</p>
+              ) : (
+                <>
+                  <p>They will no longer be able to sign in, and will be hidden from manager and approver lists.</p>
+                  <p className="font-bold text-slate-700 dark:text-slate-200">
+                    Nothing is deleted. Their past travel requests, approvals and invoices stay exactly as they are, and you can reactivate them at any time.
+                  </p>
+                </>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setUserPendingStatusChange(null)}
+                disabled={isSavingStatus}
+                className="px-4 py-2 text-xs font-bold text-slate-500 hover:text-slate-700 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmStatusChange}
+                disabled={isSavingStatus}
+                className={`px-5 py-2 text-white rounded-lg text-xs font-bold shadow-md disabled:opacity-50 ${
+                  userPendingStatusChange.nextActive
+                    ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20'
+                    : 'bg-rose-600 hover:bg-rose-700 shadow-rose-600/20'
+                }`}
+              >
+                {isSavingStatus
+                  ? 'Saving...'
+                  : userPendingStatusChange.nextActive ? 'Reactivate' : 'Deactivate'}
               </button>
             </div>
           </div>

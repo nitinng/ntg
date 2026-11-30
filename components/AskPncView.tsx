@@ -7,7 +7,7 @@ import Card from './Card';
 
 interface AskPncViewProps {
   currentUser: User;
-  isPncQueue?: boolean; // true if accessed from PnC 'PnC Inquiries', false if from Employee 'Ask a question'
+  isPncQueue?: boolean; // true if accessed from PnC 'PnC Enquiries', false if from Employee 'Ask a question'
 }
 
 export const AskPncView: React.FC<AskPncViewProps> = ({ currentUser, isPncQueue = false }) => {
@@ -271,7 +271,7 @@ export const AskPncView: React.FC<AskPncViewProps> = ({ currentUser, isPncQueue 
 
       setSelectedQuestion(prev => prev ? { ...prev, status: newStatus } : null);
       loadQuestions();
-      toast.success(`Inquiry marked as ${newStatus}`);
+      toast.success(`Enquiry marked as ${newStatus}`);
     } catch (err: any) {
       toast.error("Failed to update status: " + err.message);
     }
@@ -319,7 +319,7 @@ export const AskPncView: React.FC<AskPncViewProps> = ({ currentUser, isPncQueue 
         })
         .eq('id', selectedQuestion.id);
 
-      toast.success("Inquiry successfully published to Travel Guide FAQ!");
+      toast.success("Enquiry successfully published to Travel Guide FAQ!");
       setPromoteModalOpen(false);
       setSelectedQuestion(prev => prev ? { ...prev, status: 'Promoted to FAQ', promoted_faq_id: faq.id } : null);
       loadQuestions();
@@ -343,7 +343,7 @@ export const AskPncView: React.FC<AskPncViewProps> = ({ currentUser, isPncQueue 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       <PageBanner
-        title={isPncQueue ? "PnC Inquiries Queue" : "Ask PnC"}
+        title={isPncQueue ? "PnC Enquiries Queue" : "Ask PnC"}
         description={
           isPncQueue
             ? "Manage, answer, and resolve employee questions about travel policies, bookings, and reimbursements."
@@ -418,7 +418,7 @@ export const AskPncView: React.FC<AskPncViewProps> = ({ currentUser, isPncQueue 
         <div className="lg:col-span-5 space-y-4">
           <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200 dark:border-slate-800">
             <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-              {filteredQuestions.length} Inquiry{filteredQuestions.length !== 1 ? 'ies' : ''}
+              {filteredQuestions.length} {filteredQuestions.length === 1 ? 'Enquiry' : 'Enquiries'}
             </span>
             <div className="flex items-center gap-1">
               {['Open', 'Answered', 'Resolved', 'ALL'].map(tab => (
@@ -440,7 +440,7 @@ export const AskPncView: React.FC<AskPncViewProps> = ({ currentUser, isPncQueue 
           <div className="space-y-3 max-h-[70vh] overflow-y-auto custom-scrollbar pr-1">
             {filteredQuestions.length === 0 ? (
               <div className="p-8 text-center text-slate-400 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
-                No inquiries found under this filter.
+                No enquiries found under this filter.
               </div>
             ) : (
               filteredQuestions.map(q => {
@@ -563,7 +563,7 @@ export const AskPncView: React.FC<AskPncViewProps> = ({ currentUser, isPncQueue 
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-white flex items-center gap-2">
                     <i className="fa-solid fa-comments text-indigo-600"></i>
-                    Inquiry Thread ({replies.length})
+                    Enquiry Thread ({replies.length})
                   </h4>
                   {replies.length > 0 && (
                     <span className="text-3xs text-slate-400 font-medium">
@@ -653,7 +653,7 @@ export const AskPncView: React.FC<AskPncViewProps> = ({ currentUser, isPncQueue 
           ) : (
             <div className="h-64 flex flex-col items-center justify-center text-slate-400 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-xs p-6 text-center">
               <i className="fa-solid fa-comments text-3xl mb-2 text-slate-300 dark:text-slate-700"></i>
-              <p className="font-semibold text-slate-500">Select an inquiry from the left to view the thread</p>
+              <p className="font-semibold text-slate-500">Select an enquiry from the left to view the thread</p>
             </div>
           )}
         </div>

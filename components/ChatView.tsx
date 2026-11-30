@@ -311,7 +311,7 @@ const ChatView: React.FC<ChatViewProps> = ({ currentUser, requests, onViewReques
       title = `Future Request (${tempId})`;
     } else {
       const tempId = generateTempId('TEMP-OTH');
-      title = `General Inquiry (${tempId})`;
+      title = `General Enquiry (${tempId})`;
     }
 
     try {
@@ -991,7 +991,7 @@ const ChatView: React.FC<ChatViewProps> = ({ currentUser, requests, onViewReques
                       </div>
                       <div>
                         <p className={`font-bold ${chatType === ChatThreadType.FUTURE_REQUEST ? 'text-indigo-700 dark:text-indigo-400' : 'text-slate-800 dark:text-slate-200'}`}>Future Request</p>
-                        <p className="text-xs text-slate-500 font-medium">Inquire about an upcoming trip</p>
+                        <p className="text-xs text-slate-500 font-medium">Enquire about an upcoming trip</p>
                       </div>
                     </button>
  
@@ -1004,7 +1004,7 @@ const ChatView: React.FC<ChatViewProps> = ({ currentUser, requests, onViewReques
                       </div>
                       <div>
                         <p className={`font-bold ${chatType === ChatThreadType.OTHERS ? 'text-indigo-700 dark:text-indigo-400' : 'text-slate-800 dark:text-slate-200'}`}>Others</p>
-                        <p className="text-xs text-slate-500 font-medium">General inquiries and support</p>
+                        <p className="text-xs text-slate-500 font-medium">General enquiries and support</p>
                       </div>
                     </button>
                   </div>

@@ -42,7 +42,25 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
   isChatEnabled = false
 }) => {
   const [_cancellationOwed, setCancellationOwed] = useState(0);
+  const [travelPolicyUrl, setTravelPolicyUrl] = useState<string>('');
   const [activeTicketComments, setActiveTicketComments] = useState<Record<string, { pncReplies: number; unread: boolean; latestSnippet?: string }>>({});
+
+  useEffect(() => {
+    const fetchTravelPolicyUrl = async () => {
+      const { data } = await supabase
+        .from('settings')
+        .select('setting_value')
+        .eq('setting_key', 'travel_policy_url')
+        .maybeSingle();
+
+      const raw = data?.setting_value;
+      const url = typeof raw === 'string' ? raw : (raw && typeof raw === 'object' ? (raw as any).url : '');
+      if (typeof url === 'string' && /^https?:\/\//i.test(url.trim())) {
+        setTravelPolicyUrl(url.trim());
+      }
+    };
+    fetchTravelPolicyUrl();
+  }, []);
 
   useEffect(() => {
     const fetchOwed = async () => {
@@ -206,11 +224,25 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
             &quot;{welcomeNote}&quot;
           </p>
         </div>
-        <button onClick={() => onNewRequest()} className="relative z-10 w-full md:w-auto bg-gradient-to-r from-indigo-600 to-violet-600 text-white px-8 py-2 rounded-lg font-black shadow-xl shadow-indigo-600/30 hover:shadow-indigo-600/50 hover:from-indigo-500 hover:to-violet-500 hover:-translate-y-1 active:scale-95 transition-all duration-300 flex items-center justify-center gap-3 group overflow-hidden">
-          <div className="absolute inset-0 w-full h-full bg-white/20 -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]"></div>
-          <i className="fa-solid fa-plane-departure group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform"></i>
-          <span>New Booking</span>
-        </button>
+        <div className="relative z-10 w-full md:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          {travelPolicyUrl && (
+            <a
+              href={travelPolicyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full sm:w-auto bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-6 py-2 rounded-lg font-black hover:bg-indigo-50 dark:hover:bg-slate-700 hover:-translate-y-1 active:scale-95 transition-all duration-300 flex items-center justify-center gap-2 shadow-sm"
+            >
+              <i className="fa-solid fa-file-shield"></i>
+              <span>Travel Policy</span>
+              <i className="fa-solid fa-arrow-up-right-from-square text-xs opacity-70"></i>
+            </a>
+          )}
+          <button onClick={() => onNewRequest()} className="w-full sm:w-auto bg-gradient-to-r from-indigo-600 to-violet-600 text-white px-8 py-2 rounded-lg font-black shadow-xl shadow-indigo-600/30 hover:shadow-indigo-600/50 hover:from-indigo-500 hover:to-violet-500 hover:-translate-y-1 active:scale-95 transition-all duration-300 flex items-center justify-center gap-3 group overflow-hidden relative">
+            <div className="absolute inset-0 w-full h-full bg-white/20 -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]"></div>
+            <i className="fa-solid fa-plane-departure group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform"></i>
+            <span>New Booking</span>
+          </button>
+        </div>
       </header>
 
       {/* Chat Beta Banner */}

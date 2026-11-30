@@ -414,7 +414,7 @@ export const TicketCommentsView: React.FC<TicketCommentsViewProps> = ({
       {/* PageBanner standard */}
       <PageBanner
         title="Ticket Comments & Discussions"
-        description="Review questions, replies, and @mentions on travel request stubs. Resolve completed inquiries."
+        description="Review questions, replies, and @mentions on travel request stubs. Resolve completed enquiries."
         icon="fa-comments"
       >
         <div className="flex items-center gap-2">

@@ -1398,7 +1398,7 @@ const App: React.FC = () => {
                     badgeColor="bg-rose-600 px-1.5 py-0.5"
                   />
                   {isChatEnabled && <SidebarLink icon="fa-comments" label="Chat Support" active={activeTab === 'chat'} onClick={() => handleTabChange('chat')} badge={unreadChatCount > 0 ? " " : null} badgeColor="w-2.5 h-2.5 bg-rose-500 rounded-full flex-shrink-0" />}
-                  <SidebarLink icon="fa-circle-question" label="PnC Inquiries" active={activeTab === 'pnc-inquiries'} onClick={() => handleTabChange('pnc-inquiries')} />
+                  <SidebarLink icon="fa-circle-question" label="PnC Enquiries" active={activeTab === 'pnc-inquiries'} onClick={() => handleTabChange('pnc-inquiries')} />
                   <SidebarLink icon="fa-chart-simple" label="Analytics" active={activeTab === 'analytics'} onClick={() => handleTabChange('analytics')} />
                 </div>
                 <div className="space-y-1">
@@ -1450,7 +1450,7 @@ const App: React.FC = () => {
                     badge={unreadCommentsCount > 0 ? unreadCommentsCount : null}
                     badgeColor="bg-indigo-600 text-white font-bold"
                   />
-                  <SidebarLink icon="fa-circle-question" label="PnC Inquiries" active={activeTab === 'pnc-inquiries'} onClick={() => handleTabChange('pnc-inquiries')} />
+                  <SidebarLink icon="fa-circle-question" label="PnC Enquiries" active={activeTab === 'pnc-inquiries'} onClick={() => handleTabChange('pnc-inquiries')} />
                   <SidebarLink icon="fa-chart-simple" label="Analytics" active={activeTab === 'analytics'} onClick={() => handleTabChange('analytics')} />
                 </div>
                 <div className="space-y-1">

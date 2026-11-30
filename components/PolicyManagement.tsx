@@ -113,6 +113,10 @@ export const PolicyManagement = ({
   const [newCcInput, setNewCcInput] = useState('');
   const [isSavingCc, setIsSavingCc] = useState(false);
 
+  // --- Travel Policy Link State ---
+  const [travelPolicyUrl, setTravelPolicyUrl] = useState<string>('');
+  const [isSavingPolicyUrl, setIsSavingPolicyUrl] = useState(false);
+
   useEffect(() => {
     const fetchData = async () => {
       setApproversLoading(true);
@@ -128,13 +132,18 @@ export const PolicyManagement = ({
             .in('setting_key', ['total_seats', 'is_capacity_enabled', 'is_calendar_enabled', 'is_igatpuri_enabled']),
           supabase
             .from('settings')
-            .select('setting_value')
-            .eq('setting_key', 'global_email_cc')
-            .maybeSingle()
+            .select('setting_key, setting_value')
+            .in('setting_key', ['global_email_cc', 'travel_policy_url'])
         ]);
 
-        if (ccRes?.data?.setting_value && Array.isArray(ccRes.data.setting_value)) {
-          setGlobalCcList(ccRes.data.setting_value);
+        const ccRow = (ccRes?.data || []).find((r: any) => r.setting_key === 'global_email_cc');
+        if (ccRow?.setting_value && Array.isArray(ccRow.setting_value)) {
+          setGlobalCcList(ccRow.setting_value);
+        }
+
+        const policyRow = (ccRes?.data || []).find((r: any) => r.setting_key === 'travel_policy_url');
+        if (typeof policyRow?.setting_value === 'string') {
+          setTravelPolicyUrl(policyRow.setting_value);
         }
 
         if (approversRes.error) throw approversRes.error;
@@ -294,6 +303,33 @@ export const PolicyManagement = ({
     } catch (err: any) {
       toast.error("Failed to update status: " + err.message);
       setIsEmailLoginEnabled(!newState);
+    }
+  };
+
+  const handleSaveTravelPolicyUrl = async () => {
+    const trimmed = travelPolicyUrl.trim();
+    if (trimmed && !/^https?:\/\//i.test(trimmed)) {
+      toast.error('Enter a full link starting with https://');
+      return;
+    }
+
+    setIsSavingPolicyUrl(true);
+    try {
+      const { error } = await supabase
+        .from('settings')
+        .upsert({
+          setting_key: 'travel_policy_url',
+          setting_value: trimmed,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'setting_key' });
+
+      if (error) throw error;
+      setTravelPolicyUrl(trimmed);
+      toast.success(trimmed ? 'Travel policy link saved' : 'Travel policy link removed from the dashboard');
+    } catch (err: any) {
+      toast.error('Failed to save travel policy link: ' + err.message);
+    } finally {
+      setIsSavingPolicyUrl(false);
     }
   };
 
@@ -869,6 +905,60 @@ export const PolicyManagement = ({
                 />
               </div>
             </div>
+          </Card>
+        </section>
+      )}
+
+      {/* Travel Policy Link */}
+      {(currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.PNC_ADMIN) && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <h3 className="text-2xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+              <i className="fa-solid fa-file-shield text-indigo-500"></i>
+              Travel Policy Link
+            </h3>
+            <span className="text-2xs text-slate-400 font-mono">
+              {travelPolicyUrl ? 'live on dashboard' : 'not set'}
+            </span>
+          </div>
+
+          <Card className="p-5 space-y-4">
+            <div>
+              <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Policy Document Shown to Employees</h4>
+              <p className="text-2xs text-slate-500 mt-0.5">
+                Paste the link to the travel policy. It appears as a &quot;Travel Policy&quot; button on every employee dashboard. Leave it empty to hide the button.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-end">
+              <div className="flex-1">
+                <Input
+                  label="Policy URL"
+                  value={travelPolicyUrl}
+                  onChange={(e) => setTravelPolicyUrl(e.target.value)}
+                  placeholder="https://docs.google.com/document/d/..."
+                />
+              </div>
+              <button
+                onClick={handleSaveTravelPolicyUrl}
+                disabled={isSavingPolicyUrl}
+                className="bg-indigo-600 text-white px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider hover:bg-indigo-700 disabled:opacity-50 transition-all shrink-0"
+              >
+                {isSavingPolicyUrl ? 'Saving...' : 'Save Link'}
+              </button>
+            </div>
+
+            {travelPolicyUrl && /^https?:\/\//i.test(travelPolicyUrl.trim()) && (
+              <a
+                href={travelPolicyUrl.trim()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 text-2xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                <i className="fa-solid fa-arrow-up-right-from-square"></i>
+                Open the link employees will see
+              </a>
+            )}
           </Card>
         </section>
       )}

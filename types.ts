@@ -63,6 +63,7 @@ export const BASE_LOCATIONS = [
   'Jashpur',
   'Dantewada',
   'Kishanganj',
+  'Eternal',
   'Remote'
 ] as const;
 

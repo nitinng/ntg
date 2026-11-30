@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { User, VerificationStatus } from '../types';
+import React, { useState, useEffect, useMemo } from 'react';
+import { User, VerificationStatus, PolicyConfig } from '../types';
+import { getVerificationBucket, VerificationBucket } from '../utils/verificationUtils';
 import { toast } from 'sonner';
 import { PageBanner } from './PageBanner';
 import { SignedImage, SignedLink } from './SignedMedia';
@@ -7,11 +8,61 @@ import { SignedImage, SignedLink } from './SignedMedia';
 interface VerificationQueueProps {
   users: User[];
   onUpdateUser: (u: User) => void;
+  policy: PolicyConfig;
 }
 
-export const VerificationQueue: React.FC<VerificationQueueProps> = ({ users, onUpdateUser }) => {
-  const pending = users.filter(u => u.passportPhoto?.status === VerificationStatus.PENDING || u.idProof?.status === VerificationStatus.PENDING);
+const TABS: { id: VerificationBucket; label: string; icon: string; blurb: string }[] = [
+  { id: 'PENDING', label: 'Pending Review', icon: 'fa-hourglass-half', blurb: 'Documents uploaded and waiting on your decision.' },
+  { id: 'INCOMPLETE', label: 'Not Submitted', icon: 'fa-circle-exclamation', blurb: 'Nothing uploaded yet — these people are waiting on themselves, not on you.' },
+  { id: 'REJECTED', label: 'Rejected', icon: 'fa-circle-xmark', blurb: 'Rejected earlier and still awaiting a fresh upload.' },
+  { id: 'VERIFIED', label: 'Verified', icon: 'fa-circle-check', blurb: 'Fully verified. Nothing to do.' }
+];
+
+/** Whether there is any uploaded document for PnC to actually act on. */
+const hasReviewableDocument = (u: User): boolean =>
+  Boolean(u.passportPhoto?.fileUrl || u.idProof?.fileUrl);
+
+/** One line per person saying where their documents actually stand. */
+const describeDocuments = (u: User, policy: PolicyConfig): string => {
+  const parts: string[] = [];
+
+  const describe = (label: string, doc?: { status?: VerificationStatus; fileUrl?: string }) => {
+    if (!doc?.fileUrl) return `${label}: not uploaded`;
+    switch (doc.status) {
+      case VerificationStatus.APPROVED: return `${label}: verified`;
+      case VerificationStatus.PENDING: return `${label}: awaiting review`;
+      case VerificationStatus.REJECTED: return `${label}: rejected`;
+      default: return `${label}: uploaded`;
+    }
+  };
+
+  if (policy.isPassportRequired) parts.push(describe('Passport photo', u.passportPhoto));
+  if (policy.isIdRequired) parts.push(describe('ID proof', u.idProof));
+
+  return parts.length > 0 ? parts.join('  ·  ') : 'No documents required by current policy';
+};
+
+export const VerificationQueue: React.FC<VerificationQueueProps> = ({ users, onUpdateUser, policy }) => {
+  const [activeTab, setActiveTab] = useState<VerificationBucket>('PENDING');
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
+
+  // Deactivated accounts are not chased for documents.
+  const activeUsers = useMemo(() => users.filter(u => u.isActive !== false), [users]);
+
+  const counts = useMemo(() => {
+    const tally: Record<VerificationBucket, number> = { PENDING: 0, INCOMPLETE: 0, REJECTED: 0, VERIFIED: 0 };
+    activeUsers.forEach(u => { tally[getVerificationBucket(u, policy)] += 1; });
+    return tally;
+  }, [activeUsers, policy]);
+
+  const visibleUsers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return activeUsers
+      .filter(u => getVerificationBucket(u, policy) === activeTab)
+      .filter(u => !q || u.name?.toLowerCase().includes(q) || u.email?.toLowerCase().includes(q))
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [activeUsers, policy, activeTab, searchQuery]);
 
   // Track individual statuses and reasons in local state for the modal
   const [reviewState, setReviewState] = useState({
@@ -64,11 +115,57 @@ export const VerificationQueue: React.FC<VerificationQueueProps> = ({ users, onU
         description="Review and verify employee identity credentials, passport documents, and compliance records."
         icon="fa-id-card-clip"
       />
-      {pending.length === 0 ? (
-        <div className="py-24 text-center text-slate-400 font-medium bg-white dark:bg-slate-900 rounded-lg border dark:border-slate-800 shadow-sm transition-colors duration-300 italic">All caught up! No pending verifications.</div>
+      {/* Tabs */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2 flex flex-col lg:flex-row lg:items-center gap-2">
+        <div className="flex items-center gap-1.5 flex-wrap flex-1">
+          {TABS.map(tab => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${
+                activeTab === tab.id
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+                  : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+            >
+              <i className={`fa-solid ${tab.icon} text-[11px]`}></i>
+              <span>{tab.label}</span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                activeTab === tab.id ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+              }`}>
+                {counts[tab.id]}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div className="relative lg:w-64 shrink-0">
+          <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search name or email..."
+            className="w-full pl-8 pr-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 outline-none focus:border-indigo-500"
+          />
+        </div>
+      </div>
+
+      <p className="text-2xs text-slate-500 font-medium px-1 -mt-3">
+        {TABS.find(t => t.id === activeTab)?.blurb}
+      </p>
+
+      {visibleUsers.length === 0 ? (
+        <div className="py-24 text-center text-slate-400 font-medium bg-white dark:bg-slate-900 rounded-lg border dark:border-slate-800 shadow-sm transition-colors duration-300 italic">
+          {searchQuery.trim()
+            ? 'No one here matches that search.'
+            : activeTab === 'PENDING'
+              ? 'All caught up! No pending verifications.'
+              : 'Nobody in this category.'}
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 transition-all duration-300">
-          {pending.map(u => (
+          {visibleUsers.map(u => (
             <div key={u.id} onClick={() => setSelectedUser(u)} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 rounded-lg flex items-center gap-4 hover:shadow-lg hover:border-indigo-100 dark:hover:border-indigo-900/30 transition-all duration-300 cursor-pointer group">
               <div className="w-14 h-14 bg-indigo-50 dark:bg-slate-800 rounded-lg flex items-center justify-center font-bold text-indigo-600 text-xl shadow-inner transition-colors duration-300 overflow-hidden">
                 {u.avatar ? (
@@ -79,11 +176,18 @@ export const VerificationQueue: React.FC<VerificationQueueProps> = ({ users, onU
                   u.name.charAt(0)
                 )}
               </div>
-              <div className="flex-1 transition-colors duration-300">
-                <h4 className="font-bold text-slate-800 dark:text-white transition-colors duration-300">{u.name}</h4>
-                <p className="text-xs text-slate-500 font-medium transition-colors duration-300">Pending Docs: {[u.passportPhoto?.status === VerificationStatus.PENDING && 'Passport', u.idProof?.status === VerificationStatus.PENDING && 'ID Proof'].filter(Boolean).join(', ')}</p>
+              <div className="flex-1 min-w-0 transition-colors duration-300">
+                <h4 className="font-bold text-slate-800 dark:text-white transition-colors duration-300 truncate">{u.name}</h4>
+                <p className="text-2xs text-slate-400 font-medium truncate">{u.email}</p>
+                <p className="text-xs text-slate-500 font-medium mt-1 transition-colors duration-300">{describeDocuments(u, policy)}</p>
               </div>
-              <button className="bg-indigo-600 text-white px-6 py-2.5 rounded-lg text-xs font-bold active:scale-95 transition-all duration-300 shadow-lg shadow-indigo-600/10">Review Submission</button>
+              <button className={`px-6 py-2.5 rounded-lg text-xs font-bold active:scale-95 transition-all duration-300 shadow-lg shrink-0 ${
+                activeTab === 'PENDING'
+                  ? 'bg-indigo-600 text-white shadow-indigo-600/10'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shadow-none hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}>
+                {activeTab === 'PENDING' ? 'Review Submission' : 'Open Record'}
+              </button>
             </div>
           ))}
         </div>
@@ -95,7 +199,7 @@ export const VerificationQueue: React.FC<VerificationQueueProps> = ({ users, onU
           <div className="relative w-[90vw] h-[90vh] bg-white dark:bg-slate-900 rounded-lg shadow-2xl overflow-hidden animate-in zoom-in-95 border border-slate-200 dark:border-slate-800 flex flex-col">
             <header className="px-6 py-5 border-b dark:border-slate-800 flex justify-between items-center bg-slate-50/50 dark:bg-slate-800/30 flex-shrink-0">
               <div>
-                <h3 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">Review Submissions</h3>
+                <h3 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">{hasReviewableDocument(selectedUser) ? 'Review Submissions' : 'Verification Record'}</h3>
                 <div className="flex items-center gap-2 mt-1">
                   <span className="text-xs font-bold text-indigo-600 uppercase tracking-widest">{selectedUser.name}</span>
                   <span className="w-1 h-1 bg-slate-300 rounded-full"></span>
@@ -197,14 +301,30 @@ export const VerificationQueue: React.FC<VerificationQueueProps> = ({ users, onU
               </div>
             </div>
 
-            <div className="p-10 border-t dark:border-slate-800 flex gap-4 bg-slate-50/30 dark:bg-slate-800/20">
-              <button onClick={() => setSelectedUser(null)} className="flex-1 py-4 text-slate-500 font-bold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-all border border-transparent hover:border-slate-200 dark:border-slate-700 text-sm">Cancel Review</button>
-              <button
-                onClick={handleSaveAll}
-                className="flex-[2] py-4 bg-indigo-600 text-white font-bold rounded-lg shadow-xl shadow-indigo-600/20 hover:bg-indigo-700 active:scale-95 transition-all text-sm uppercase tracking-widest"
-              >
-                Save Decisions & Close
-              </button>
+            <div className="p-10 border-t dark:border-slate-800 bg-slate-50/30 dark:bg-slate-800/20 space-y-4">
+              {!hasReviewableDocument(selectedUser) && (
+                <div className="flex items-start gap-3 px-4 py-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-lg">
+                  <i className="fa-solid fa-circle-info text-amber-500 mt-0.5 shrink-0"></i>
+                  <p className="text-xs font-medium text-slate-600 dark:text-slate-300 leading-relaxed">
+                    This person has not uploaded anything yet, so there is nothing to approve or reject.
+                    They need to complete it from their own profile — you can reach them at{' '}
+                    <a href={`mailto:${selectedUser.email}`} className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline">{selectedUser.email}</a>.
+                  </p>
+                </div>
+              )}
+              <div className="flex gap-4">
+                <button onClick={() => setSelectedUser(null)} className="flex-1 py-4 text-slate-500 font-bold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-all border border-transparent hover:border-slate-200 dark:border-slate-700 text-sm">
+                  {hasReviewableDocument(selectedUser) ? 'Cancel Review' : 'Close'}
+                </button>
+                {hasReviewableDocument(selectedUser) && (
+                  <button
+                    onClick={handleSaveAll}
+                    className="flex-[2] py-4 bg-indigo-600 text-white font-bold rounded-lg shadow-xl shadow-indigo-600/20 hover:bg-indigo-700 active:scale-95 transition-all text-sm uppercase tracking-widest"
+                  >
+                    Save Decisions &amp; Close
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

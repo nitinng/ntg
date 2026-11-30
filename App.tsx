@@ -1086,7 +1086,7 @@ const App: React.FC = () => {
         );
       case 'verification':
         if (currentUser.role === UserRole.EMPLOYEE) return renderDashboard();
-        return <VerificationQueue users={users} onUpdateUser={handleUpdateUser} />;
+        return <VerificationQueue users={users} onUpdateUser={handleUpdateUser} policy={policy} />;
       case 'policies':
         if (currentUser.role === UserRole.EMPLOYEE) return renderDashboard();
         return <PolicyManagement

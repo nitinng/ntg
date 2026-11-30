@@ -1105,7 +1105,7 @@ const App: React.FC = () => {
         />;
       case 'role-management':
         if (currentUser.role !== UserRole.ADMIN && currentUser.role !== UserRole.PNC_ADMIN && currentUser.role !== UserRole.PNC) return renderDashboard();
-        return <UserRoleManagement users={users} onUpdateRole={handleUpdateUserRole} onSetUserActive={handleSetUserActive} currentUser={currentUser} requests={requests} />;
+        return <UserRoleManagement users={users} onUpdateRole={handleUpdateUserRole} onSetUserActive={handleSetUserActive} currentUser={currentUser} requests={requests} policy={policy} />;
       case 'ask-pnc':
         return <AskPncView currentUser={currentUser} isPncQueue={false} />;
       case 'pnc-inquiries':
